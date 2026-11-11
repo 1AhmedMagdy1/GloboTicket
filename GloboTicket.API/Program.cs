@@ -2,7 +2,11 @@
 using GloboTicket.API.Services;
 using GloboTicket.Application.Contracts.Identity.Authorization.Behaviours;
 using GloboTicket.Application.Contracts.Services;
+using GloboTicket.Application.Features.Authentication.CustomerRegister;
 using GloboTicket.Infrastructure;
+using Microsoft.AspNetCore.RateLimiting;
+using System.Threading.RateLimiting;
+using FluentValidation;
 namespace GloboTicket.API
 {
     public class Program
@@ -18,10 +22,27 @@ namespace GloboTicket.API
             // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
             builder.Services.AddOpenApi();
             builder.Services.AddMediatR(cfg => {
+                cfg.RegisterServicesFromAssemblyContaining<CustomerRegisterCommand>();
                 cfg.RegisterServicesFromAssemblyContaining<Program>();
 
-                cfg.AddBehavior(typeof(AuthorizationBehaviour<,>));
+                cfg.AddOpenBehavior(typeof(AuthorizationBehaviour<,>));
                 });
+            builder.Services.AddValidatorsFromAssembly(typeof(CustomerRegisterCommand).Assembly);
+
+            builder.Services.AddRateLimiter(options =>
+            {
+                options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+                options.AddPolicy("email-auth", httpContext =>
+                    RateLimitPartition.GetFixedWindowLimiter(
+                        httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown-client",
+                        _ => new FixedWindowRateLimiterOptions
+                        {
+                            PermitLimit = 5,
+                            Window = TimeSpan.FromMinutes(1),
+                            QueueLimit = 0,
+                            AutoReplenishment = true
+                        }));
+            });
 
             builder.Services.AddScoped<ICurrentUserService,CurrentUserService>();
             var app = builder.Build();
@@ -33,6 +54,8 @@ namespace GloboTicket.API
             }
 
             app.UseHttpsRedirection();
+            app.UseRouting();
+            app.UseRateLimiter();
 
             app.UseAuthorization();
 

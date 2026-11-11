@@ -1,0 +1,18 @@
+@model ConfirmEmailModel
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Confirm your email</title>
+</head>
+<body style="font-family:Arial,sans-serif;color:#18212f;line-height:1.5">
+    <main>
+        <h1>Confirm your email</h1>
+        <p>Hello @Model.RecipientName,</p>
+        <p>Confirm your email address to finish setting up your GloboTicket account.</p>
+        <p><a href="@Model.ActionUrl">Confirm email address</a></p>
+        <p>This link expires after 24 hours. If you did not create this account, you can ignore this message.</p>
+    </main>
+</body>
+</html>

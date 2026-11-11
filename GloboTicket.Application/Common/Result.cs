@@ -20,7 +20,7 @@ namespace GloboTicket.Application.Common
         public bool IsSuccess { get; set; }
         public ResultType Code { get ; set; }
         public string Message { get; set; } = string.Empty;
-        public ErrorResult? Error { get => throw new NotImplementedException(); set => throw new NotImplementedException(); }
+        public ErrorResult? Error { get; set; }
 
         public static Result<T> Success(T Data,ResultType code,string? message=null)
             =>new Result<T> { Data = Data,IsSuccess=true,Code=code,Message=message??"" };

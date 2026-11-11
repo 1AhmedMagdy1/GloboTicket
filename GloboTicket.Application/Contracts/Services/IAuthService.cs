@@ -11,6 +11,10 @@ namespace GloboTicket.Application.Contracts.Services
     public interface IAuthService
     {
         public Task<Result<bool>> RegisterCustomerAsync(CustomerRegisterCommand command, CancellationToken cancellationToken);
+        public Task<Result<bool>> ConfirmEmailAsync(string email, string token, CancellationToken cancellationToken);
+        public Task<Result<bool>> RequestEmailConfirmationAsync(string email, CancellationToken cancellationToken);
+        public Task<Result<bool>> RequestPasswordResetAsync(string email, CancellationToken cancellationToken);
+        public Task<Result<bool>> ResetPasswordAsync(string email, string token, string newPassword, CancellationToken cancellationToken);
         public Task<bool> ValidateLoginCredentials(string email, string password, CancellationToken cancellationToken);
         public Task<string> GenerateJwtToken(UserInfo userInfo, CancellationToken cancellationToken);
 

@@ -15,12 +15,14 @@ The event management domain is intended to cover events, event categories, and t
 
 ## Project structure
 
-The solution is split into four .NET projects:
+The solution is split into these .NET projects:
 
 - **`GloboTicket.API`** — ASP.NET Core Web API and HTTP controllers.
 - **`GloboTicket.Application`** — application features, request handling, validation, DTOs, and persistence contracts.
 - **`GloboTicket.Domain`** — the domain layer, intended for core business concepts and rules.
-- **`GloboTicket.Infrastructure`** — persistence and identity infrastructure, including Entity Framework Core and SQL Server configuration.
+- **`GloboTicket.Infrastructure`** — PostgreSQL persistence, identity, Hangfire, and SMTP infrastructure.
+- **`GloboTicket.EmailTemplates`** — build-time compiled Razor email templates.
+- **`GloboTicket.Infrastructure.Tests`** — tests for authentication email flows, outbox reliability, links, and templates.
 
 The API and Application projects use MediatR for request handling. The Application project also includes FluentValidation. The infrastructure layer contains ASP.NET Core Identity setup and JWT bearer token validation configuration.
 
@@ -33,8 +35,32 @@ As a result, tenant management, tenant isolation, event and ticket workflows, an
 ## Technology
 
 - .NET 10 and ASP.NET Core Web API
-- Entity Framework Core with SQL Server
+- Entity Framework Core with PostgreSQL
 - ASP.NET Core Identity
 - JWT bearer authentication configuration
 - MediatR
 - FluentValidation
+
+## Transactional email setup
+
+Account confirmation and password recovery emails are written to the PostgreSQL outbox in the same transaction as the related Identity operation. A recurring Hangfire dispatcher enqueues delivery jobs; email is sent outside the HTTP request.
+
+Configure these values through user secrets, environment variables, or the hosting platform's secret store. SMTP credentials are optional as a pair for relays that do not require authentication.
+
+| Configuration key | Environment variable | Requirement |
+| --- | --- | --- |
+| `Email:Client:BaseUrl` | `Email__Client__BaseUrl` | Client origin only, such as `https://app.example.com`; links use fixed `/confirm-email` and `/reset-password` paths. HTTP is allowed only for loopback development URLs. |
+| `Email:Smtp:Host` | `Email__Smtp__Host` | Required SMTP host. |
+| `Email:Smtp:Port` | `Email__Smtp__Port` | Required port from 1 to 65535. |
+| `Email:Smtp:SenderAddress` | `Email__Smtp__SenderAddress` | Required sender email address. |
+| `Email:Smtp:SenderName` | `Email__Smtp__SenderName` | Optional display name. |
+| `Email:Smtp:TlsMode` | `Email__Smtp__TlsMode` | Required `StartTls` or `SslOnConnect`; opportunistic or plaintext modes are rejected. |
+| `Email:Smtp:Username` | `Email__Smtp__Username` | Optional; set with the password. |
+| `Email:Smtp:Password` | `Email__Smtp__Password` | Optional secret; set with the username. |
+| `Email:Smtp:TimeoutSeconds` | `Email__Smtp__TimeoutSeconds` | Optional, from 5 to 120; defaults to 20. |
+
+For local setup, use the API project's user-secrets store rather than committing SMTP credentials. Configuration is validated at startup; the API does not connect to SMTP during startup. Apply the database migration with `dotnet ef database update --project GloboTicket.Infrastructure --startup-project GloboTicket.API`.
+
+Registration and all four email-flow endpoints share a five-request-per-minute limit per client IP. Deployments behind a reverse proxy should configure ASP.NET Core forwarded headers for explicitly trusted proxies before the rate limiter runs.
+
+Outbox payloads containing recipient and action-link data are protected with ASP.NET Core Data Protection. Production hosts must provide a persistent key ring, shared by replicas that may process each other's jobs. SMTP delivery is at least once: if SMTP accepts a message and the worker crashes before recording `Sent`, a retry can send a duplicate. Monitor the dispatcher's active backlog age and dead-letter count; investigate dead-lettered rows before removing them.

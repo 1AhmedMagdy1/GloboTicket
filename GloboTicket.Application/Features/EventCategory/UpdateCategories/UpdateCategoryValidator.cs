@@ -6,7 +6,7 @@ using System.Text;
 
 namespace GloboTicket.Application.Features.EventCategory.UpdateCategories
 {
-    internal class UpdateCategoryValidator:AbstractValidator<UpdateCategoryCommand>
+    public class UpdateCategoryValidator:AbstractValidator<UpdateCategoryCommand>
     {
         public UpdateCategoryValidator()
         {

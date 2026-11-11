@@ -22,7 +22,7 @@ namespace GloboTicket.Infrastructure.Persistence.Repositories
             _dbContext = dbContext;
         }
 
-        public async Task<Result<bool>> CreateCategoryAsync(CreateCategoryCommand command,int? TenantID)
+        public async Task<Result<bool>> CreateCategory(CreateCategoryCommand command,int? TenantID)
         {
            
             var category = new EventCategory

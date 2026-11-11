@@ -759,6 +759,57 @@ namespace GloboTicket.Infrastructure.Persistence.Migrations
                     b.ToTable("TicketTypes");
                 });
 
+            modelBuilder.Entity("GloboTicket.Infrastructure.Persistence.EmailOutboxMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("HangfireJobId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("LastFailureMessage")
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
+
+                    b.Property<string>("LastFailureType")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<DateTimeOffset?>("LeaseExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ProtectedPayload")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("SentAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LeaseExpiresAt");
+
+                    b.HasIndex("Status", "NextAttemptAt");
+
+                    b.ToTable("EmailOutboxMessages");
+                });
+
             modelBuilder.Entity("GloboTicket.Infrastructure.Persistence.Identity.ApplicationUser", b =>
                 {
                     b.Property<string>("Id")
@@ -771,6 +822,9 @@ namespace GloboTicket.Infrastructure.Persistence.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("text");
 
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Email")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
@@ -781,6 +835,9 @@ namespace GloboTicket.Infrastructure.Persistence.Migrations
                     b.Property<string>("FirstName")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<bool>("IsSuspended")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("LastName")
                         .IsRequired()
@@ -812,12 +869,18 @@ namespace GloboTicket.Infrastructure.Persistence.Migrations
                     b.Property<string>("SecurityStamp")
                         .HasColumnType("text");
 
+                    b.Property<int?>("TenantID")
+                        .HasColumnType("integer");
+
                     b.Property<bool>("TwoFactorEnabled")
                         .HasColumnType("boolean");
 
                     b.Property<string>("UserName")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
+
+                    b.Property<string>("UserProfileID")
+                        .HasColumnType("text");
 
                     b.HasKey("Id");
 
@@ -843,6 +906,9 @@ namespace GloboTicket.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("ApplicationUserId1")
+                        .HasColumnType("text");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
@@ -853,10 +919,91 @@ namespace GloboTicket.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ApplicationUserId1");
+
                     b.HasIndex("ApplicationUserId", "Number")
                         .IsUnique();
 
                     b.ToTable("PhoneNumbers");
+                });
+
+            modelBuilder.Entity("GloboTicket.Infrastructure.Persistence.Identity.RefreshToken", b =>
+                {
+                    b.Property<int>("ID")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("ID"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("UserID")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("ID");
+
+                    b.HasIndex("UserID")
+                        .IsUnique()
+                        .HasFilter("\"RevokedAt\" is Null");
+
+                    b.ToTable("RefreshTokens");
+                });
+
+            modelBuilder.Entity("GloboTicket.Infrastructure.Persistence.Identity.SuspensionLog", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("AffectedUserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ApplicationUserId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("SuspendedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SuspensionActorID")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("UnsuspendedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UnsuspensionActorID")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AffectedUserId");
+
+                    b.HasIndex("ApplicationUserId");
+
+                    b.HasIndex("SuspensionActorID");
+
+                    b.HasIndex("UnsuspensionActorID");
+
+                    b.ToTable("SuspensionLogs");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole", b =>
@@ -1128,7 +1275,52 @@ namespace GloboTicket.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("GloboTicket.Infrastructure.Persistence.Identity.ApplicationUser", null)
+                        .WithMany("PhoneNumbers")
+                        .HasForeignKey("ApplicationUserId1");
+
                     b.Navigation("ApplicationUser");
+                });
+
+            modelBuilder.Entity("GloboTicket.Infrastructure.Persistence.Identity.RefreshToken", b =>
+                {
+                    b.HasOne("GloboTicket.Infrastructure.Persistence.Identity.ApplicationUser", "ApplicationUser")
+                        .WithMany()
+                        .HasForeignKey("UserID")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ApplicationUser");
+                });
+
+            modelBuilder.Entity("GloboTicket.Infrastructure.Persistence.Identity.SuspensionLog", b =>
+                {
+                    b.HasOne("GloboTicket.Infrastructure.Persistence.Identity.ApplicationUser", "AffectedUser")
+                        .WithMany()
+                        .HasForeignKey("AffectedUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("GloboTicket.Infrastructure.Persistence.Identity.ApplicationUser", null)
+                        .WithMany("SuspensionLogs")
+                        .HasForeignKey("ApplicationUserId");
+
+                    b.HasOne("GloboTicket.Infrastructure.Persistence.Identity.ApplicationUser", "SuspensionActor")
+                        .WithMany()
+                        .HasForeignKey("SuspensionActorID")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("GloboTicket.Infrastructure.Persistence.Identity.ApplicationUser", "UnsuspensionActor")
+                        .WithMany()
+                        .HasForeignKey("UnsuspensionActorID")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("AffectedUser");
+
+                    b.Navigation("SuspensionActor");
+
+                    b.Navigation("UnsuspensionActor");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
@@ -1185,6 +1377,13 @@ namespace GloboTicket.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("GloboTicket.Domain.Entities.Tenant", b =>
                 {
                     b.Navigation("Events");
+                });
+
+            modelBuilder.Entity("GloboTicket.Infrastructure.Persistence.Identity.ApplicationUser", b =>
+                {
+                    b.Navigation("PhoneNumbers");
+
+                    b.Navigation("SuspensionLogs");
                 });
 #pragma warning restore 612, 618
         }

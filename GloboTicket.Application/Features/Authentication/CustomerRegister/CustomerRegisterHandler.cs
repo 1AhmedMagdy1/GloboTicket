@@ -33,21 +33,19 @@ namespace GloboTicket.Application.Features.Authentication.CustomerRegister
                 return Result<bool>.Failure(false, ResultType.Validation, error.ErrorMessage, error);
             }
 
-            if (await _userRepository.ExistsByEmailAsync(request.Email, cancellationToken))
-            {
-                return Result<bool>.Failure(false, ResultType.Conflict, "User with this email already exists");
-            }
-           
+            return await UnitOfWorkTransaction.ExecuteAsync(
+                _unitOfWork,
+                async () =>
+                {
+                    if (await _userRepository.ExistsByEmailAsync(request.Email, cancellationToken))
+                    {
+                        return Result<bool>.Failure(false, ResultType.Conflict, "User with this email already exists");
+                    }
 
-
-               
-                var result = await _authService.RegisterCustomerAsync(request, cancellationToken);
-             
-                
-
-                return result;
-            }
-           
+                    return await _authService.RegisterCustomerAsync(request, cancellationToken);
+                },
+                cancellationToken);
         }
     }
+}
 

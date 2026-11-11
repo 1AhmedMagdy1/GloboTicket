@@ -5,4 +5,6 @@
     <Project Path="GloboTicket.Domain/GloboTicket.Domain.csproj" />
     <Project Path="GloboTicket.Infrastructure/GloboTicket.Infrastructure.csproj" />
   </Folder>
+  <Project Path="GloboTicket.EmailTemplates/GloboTicket.EmailTemplates.csproj" />
+  <Project Path="GloboTicket.Infrastructure.Tests/GloboTicket.Infrastructure.Tests.csproj" />
 </Solution>

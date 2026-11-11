@@ -1,0 +1,7 @@
+@model ConfirmEmailModel
+Hello @Html.Raw(Model.RecipientName),
+
+Confirm your email address to finish setting up your GloboTicket account:
+@Html.Raw(Model.ActionUrl)
+
+This link expires after 24 hours. If you did not create this account, you can ignore this message.

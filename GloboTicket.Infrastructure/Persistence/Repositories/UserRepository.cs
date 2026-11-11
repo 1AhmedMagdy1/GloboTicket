@@ -245,5 +245,26 @@ namespace GloboTicket.Infrastructure.Persistence.Repositories
             }
             return  Result<bool>.Success(true, ResultType.Created, "User created successfully");
         }
+
+        public async Task<Result<UserInfo>> GetUserByEmailAsync(string Email, CancellationToken cancellationToken = default)
+        {
+            var user = await userManager.FindByEmailAsync(Email);
+            if (user is null)
+                return Result<UserInfo>.Failure(null, ResultType.NotFound, "User not found");
+
+            var roleNames = await userManager.GetRolesAsync(user);
+            var userInfo = new UserInfo
+            {
+                ID = user.Id,
+                Email = user.Email ?? string.Empty,
+                CreatedAt = user.CreatedAt,
+                IsSuspended = user.IsSuspended,
+                IsEmailConfirmed = user.EmailConfirmed,
+                TenantID = user.TenantID,
+                Roles = roleNames.Select(role => Enum.Parse<SystemRolesEnum>(role, ignoreCase: true)).ToList()
+            };
+
+            return Result<UserInfo>.Success(userInfo, ResultType.OK, "User retrieved successfully");
+        }
     }
 }

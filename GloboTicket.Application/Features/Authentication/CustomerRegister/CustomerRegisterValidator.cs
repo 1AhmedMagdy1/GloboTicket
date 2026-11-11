@@ -6,7 +6,7 @@ using System.Text;
 
 namespace GloboTicket.Application.Features.Authentication.CustomerRegister
 {
-    internal class CustomerRegisterValidator:AbstractValidator<CustomerRegisterCommand>
+    public class CustomerRegisterValidator:AbstractValidator<CustomerRegisterCommand>
     {
         public CustomerRegisterValidator()
         {

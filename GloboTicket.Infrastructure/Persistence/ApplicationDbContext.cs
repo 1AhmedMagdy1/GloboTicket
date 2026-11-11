@@ -28,6 +28,7 @@ namespace GloboTicket.Infrastructure.Persistence
         public virtual DbSet<PhoneNumbers> PhoneNumbers => Set<PhoneNumbers>();
         public virtual DbSet<SuspensionLog>SuspensionLogs { get; set; }
         public virtual DbSet<RefreshToken> RefreshTokens { get; set; }
+        public virtual DbSet<EmailOutboxMessage> EmailOutboxMessages => Set<EmailOutboxMessage>();
 
     }
 }

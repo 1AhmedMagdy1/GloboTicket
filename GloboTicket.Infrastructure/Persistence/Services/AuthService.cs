@@ -1,5 +1,6 @@
 ﻿using GloboTicket.Application.Common;
 using GloboTicket.Application.Contracts.Identity;
+using GloboTicket.Application.Contracts.Email;
 using GloboTicket.Application.Contracts.Persistence;
 using GloboTicket.Application.Contracts.Services;
 using GloboTicket.Application.DTOS.UserManagement;
@@ -29,12 +30,16 @@ namespace GloboTicket.Infrastructure.Persistence.Services
         private readonly IOptions<JwtOptions> jwtSettings;
    
         private readonly ApplicationDbContext context;
-        public AuthService(IUserRepository userRepository, UserManager<ApplicationUser> userManager, IOptions<JwtOptions> jwtSettings, ApplicationDbContext context)
+        private readonly IEmailOutbox emailOutbox;
+        private readonly IEmailLinkBuilder emailLinkBuilder;
+        public AuthService(IUserRepository userRepository, UserManager<ApplicationUser> userManager, IOptions<JwtOptions> jwtSettings, ApplicationDbContext context, IEmailOutbox emailOutbox, IEmailLinkBuilder emailLinkBuilder)
         {
             _userRepository = userRepository;
             this.userManager = userManager;
             this.jwtSettings = jwtSettings;
             this.context = context;
+            this.emailOutbox = emailOutbox;
+            this.emailLinkBuilder = emailLinkBuilder;
         }
 
         public Task<string> GenerateJwtToken(UserInfo userInfo, CancellationToken cancellationToken)
@@ -91,10 +96,149 @@ namespace GloboTicket.Infrastructure.Persistence.Services
 
         }
 
-        public Task<Result<bool>> RegisterCustomerAsync(CustomerRegisterCommand command,CancellationToken cancellationToken)
+        public async Task<Result<bool>> RegisterCustomerAsync(CustomerRegisterCommand command,CancellationToken cancellationToken)
         {
-            return _userRepository.AddUserAsync(command.FirstName, command.LastName, command.Email, command.Password, null, cancellationToken);
+            var user = new ApplicationUser
+            {
+                FirstName = command.FirstName.Trim(),
+                LastName = command.LastName.Trim(),
+                Email = command.Email.Trim(),
+                UserName = command.Email.Trim(),
+                CreatedAt = DateTimeOffset.UtcNow
+            };
+
+            var createResult = await userManager.CreateAsync(user, command.Password);
+            if (!createResult.Succeeded)
+                return IdentityFailure(createResult);
+
+            await QueueConfirmationEmailAsync(user, cancellationToken);
+            return Result<bool>.Success(true, ResultType.Created, "User created successfully");
         }
+
+        public async Task<Result<bool>> RequestEmailConfirmationAsync(string email, CancellationToken cancellationToken)
+        {
+            var user = await userManager.FindByEmailAsync(email);
+            if (user is null || user.EmailConfirmed)
+                return Result<bool>.Success(true, ResultType.Accepted);
+
+            await QueueConfirmationEmailAsync(user, cancellationToken);
+            return Result<bool>.Success(true, ResultType.Accepted);
+        }
+
+        public async Task<Result<bool>> RequestPasswordResetAsync(string email, CancellationToken cancellationToken)
+        {
+            var user = await userManager.FindByEmailAsync(email);
+            if (user is null)
+                return Result<bool>.Success(true, ResultType.Accepted);
+
+            var token = await userManager.GeneratePasswordResetTokenAsync(user);
+            var link = emailLinkBuilder.BuildPasswordResetLink(user.Email!, token);
+            await emailOutbox.EnqueueAsync(new OutboundEmail(
+                EmailTemplateType.ResetPassword,
+                user.Email!,
+                GetDisplayName(user),
+                link), cancellationToken);
+
+            return Result<bool>.Success(true, ResultType.Accepted);
+        }
+
+        public async Task<Result<bool>> ConfirmEmailAsync(string email, string token, CancellationToken cancellationToken)
+        {
+            var user = await userManager.FindByEmailAsync(email);
+            if (user is null || user.EmailConfirmed)
+                return InvalidEmailToken();
+
+            if (!TryDecodeEmailToken(token, out var decodedToken))
+                return InvalidEmailToken();
+
+            var result = await userManager.ConfirmEmailAsync(user, decodedToken);
+            return result.Succeeded ? Result<bool>.Success(true, ResultType.OK, "Email confirmed") : InvalidEmailToken();
+        }
+
+        public async Task<Result<bool>> ResetPasswordAsync(string email, string token, string newPassword, CancellationToken cancellationToken)
+        {
+            var user = await userManager.FindByEmailAsync(email);
+            if (user is null)
+                return InvalidPasswordToken();
+
+            if (!TryDecodeEmailToken(token, out var decodedToken))
+                return InvalidPasswordToken();
+
+            var result = await userManager.ResetPasswordAsync(user, decodedToken, newPassword);
+            if (!result.Succeeded)
+            {
+                if (result.Errors.Any(error => error.Code.Contains("Token", StringComparison.OrdinalIgnoreCase)))
+                    return InvalidPasswordToken();
+
+                var errors = string.Join(" ", result.Errors.Select(error => error.Description));
+                return Result<bool>.Failure(false, ResultType.Validation, errors,
+                    new ErrorResult("PASSWORD_POLICY", errors));
+            }
+
+            var activeRefreshTokens = await context.RefreshTokens
+                .Where(refreshToken => refreshToken.UserID == user.Id && refreshToken.RevokedAt == null)
+                .ToListAsync(cancellationToken);
+            var now = DateTimeOffset.UtcNow;
+            foreach (var refreshToken in activeRefreshTokens)
+                refreshToken.RevokedAt = now;
+
+            return Result<bool>.Success(true, ResultType.OK, "Password reset successfully");
+        }
+
+        private async Task QueueConfirmationEmailAsync(ApplicationUser user, CancellationToken cancellationToken)
+        {
+            var token = await userManager.GenerateEmailConfirmationTokenAsync(user);
+            var link = emailLinkBuilder.BuildConfirmationLink(user.Email!, token);
+            await emailOutbox.EnqueueAsync(new OutboundEmail(
+                EmailTemplateType.ConfirmEmail,
+                user.Email!,
+                GetDisplayName(user),
+                link), cancellationToken);
+        }
+
+        private static bool TryDecodeEmailToken(string token, out string decodedToken)
+        {
+            try
+            {
+                decodedToken = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(token));
+                return true;
+            }
+            catch (FormatException)
+            {
+                decodedToken = string.Empty;
+                return false;
+            }
+            catch (ArgumentException)
+            {
+                decodedToken = string.Empty;
+                return false;
+            }
+        }
+
+        private static string GetDisplayName(ApplicationUser user) => string.Join(' ', new[]
+        {
+            SanitizeDisplayNamePart(user.FirstName),
+            SanitizeDisplayNamePart(user.LastName)
+        }.Where(name => name.Length > 0));
+
+        private static string SanitizeDisplayNamePart(string? value) => string.IsNullOrWhiteSpace(value)
+            ? string.Empty
+            : new string(value.Select(character => char.IsControl(character) ? ' ' : character).ToArray()).Trim();
+
+        private static Result<bool> IdentityFailure(IdentityResult result)
+        {
+            var message = string.Join(" ", result.Errors.Select(error => error.Description));
+            return Result<bool>.Failure(false, ResultType.Validation, message,
+                new ErrorResult("IDENTITY_VALIDATION", message));
+        }
+
+        private static Result<bool> InvalidEmailToken() =>
+            Result<bool>.Failure(false, ResultType.Authorization, "The confirmation link is invalid or has expired.",
+                new ErrorResult("INVALID_OR_EXPIRED_TOKEN", "The confirmation link is invalid or has expired."));
+
+        private static Result<bool> InvalidPasswordToken() =>
+            Result<bool>.Failure(false, ResultType.Authorization, "The password reset link is invalid or has expired.",
+                new ErrorResult("INVALID_OR_EXPIRED_TOKEN", "The password reset link is invalid or has expired."));
 
         public async Task<bool> ValidateLoginCredentials(string email, string password, CancellationToken cancellationToken)
         {
