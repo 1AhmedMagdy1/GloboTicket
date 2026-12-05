@@ -7,7 +7,20 @@ namespace GloboTicket.Application.Helpers
     public class PasswordFormatValidator
     {
        public const string specialCharacters = "!@#$%^&*()-_+=[]{};:,.?";
-
+        public static bool IsPasswordValid(string password)
+        {
+            if (string.IsNullOrEmpty(password) || password.Length < 8)
+                return false;
+            if (!DoesPasswordHaveLowerCaseChar(password))
+                return false;
+            if (!DoesPasswordHaveUpperCaseChar(password))
+                return false;
+            if (!DoesPasswordHaveSpecialChar(password))
+                return false;
+            if (!DoesPasswordHavedigit(password))
+                return false;
+            return true;
+        }
         public static bool DoesPasswordHaveLowerCaseChar(string password)
         {
             foreach (char c in password)

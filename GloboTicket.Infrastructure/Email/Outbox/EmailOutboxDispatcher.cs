@@ -8,6 +8,7 @@ namespace GloboTicket.Infrastructure.Email.Outbox;
 public sealed class EmailOutboxDispatcher
 {
     private const int BatchSize = 50;
+    private const int MaxClaimAttempts = 3;
     private static readonly TimeSpan ScheduleLease = TimeSpan.FromMinutes(2);
     private readonly ApplicationDbContext _dbContext;
     private readonly IBackgroundJobClient _backgroundJobClient;
@@ -29,47 +30,39 @@ public sealed class EmailOutboxDispatcher
     public async Task DispatchAsync(CancellationToken cancellationToken = default)
     {
         var now = _timeProvider.GetUtcNow();
-        List<EmailOutboxMessage> messages;
-        await using (var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken))
-        {
-            var lockClause = _dbContext.Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL"
-                ? " FOR UPDATE SKIP LOCKED"
-                : string.Empty;
-            var selectSql = """
-                SELECT * FROM "EmailOutboxMessages"
-                WHERE ("Status" = 'Pending' AND "NextAttemptAt" <= {0})
-                   OR ("Status" IN ('Queued', 'Processing') AND "LeaseExpiresAt" <= {0})
-                ORDER BY "CreatedAt"
-                LIMIT {1}
-                """ + lockClause;
-            messages = await _dbContext.EmailOutboxMessages
-                .FromSqlRaw(selectSql, now, BatchSize)
-                .ToListAsync(cancellationToken);
-
-            foreach (var message in messages)
-            {
-                message.Status = EmailOutboxStatus.Queued;
-                message.LeaseExpiresAt = now + ScheduleLease;
-                message.HangfireJobId = null;
-            }
-
-            await _dbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-        }
+        var messages = await ClaimBatchAsync(now, cancellationToken);
 
         foreach (var message in messages)
         {
+            string jobId;
             try
             {
-                var jobId = _backgroundJobClient.Enqueue<EmailOutboxDeliveryJob>(
+                jobId = _backgroundJobClient.Enqueue<EmailOutboxDeliveryJob>(
                     job => job.DeliverAsync(message.Id, CancellationToken.None));
-                message.HangfireJobId = jobId;
-                await _dbContext.SaveChangesAsync(cancellationToken);
             }
             catch (Exception exception)
             {
                 _logger.LogWarning(
                     "Could not enqueue email outbox message {OutboxMessageId} ({FailureType}); the expired lease will allow recovery.",
+                    message.Id,
+                    exception.GetType().Name);
+                continue;
+            }
+
+            try
+            {
+                await _dbContext.EmailOutboxMessages
+                    .Where(candidate => candidate.Id == message.Id &&
+                                        candidate.Status == EmailOutboxStatus.Queued &&
+                                        candidate.LeaseExpiresAt == message.LeaseExpiresAt)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(candidate => candidate.HangfireJobId, jobId), cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                _logger.LogWarning(
+                    "Email outbox job {HangfireJobId} was enqueued, but its ID could not be recorded for message {OutboxMessageId} ({FailureType}).",
+                    jobId,
                     message.Id,
                     exception.GetType().Name);
             }
@@ -107,5 +100,48 @@ public sealed class EmailOutboxDispatcher
             pendingCount,
             backlogAge,
             deadLetterCount);
+    }
+
+    private async Task<List<EmailOutboxMessage>> ClaimBatchAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; attempt <= MaxClaimAttempts; attempt++)
+        {
+            await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+            try
+            {
+                var messages = await _dbContext.EmailOutboxMessages
+                    .Where(message =>
+                        (message.Status == EmailOutboxStatus.Pending && message.NextAttemptAt <= now) ||
+                        ((message.Status == EmailOutboxStatus.Queued || message.Status == EmailOutboxStatus.Processing) &&
+                         message.LeaseExpiresAt <= now))
+                    .OrderBy(message => message.CreatedAt)
+                    .ThenBy(message => message.Id)
+                    .Take(BatchSize)
+                    .ToListAsync(cancellationToken);
+
+                foreach (var message in messages)
+                {
+                    message.Status = EmailOutboxStatus.Queued;
+                    message.LeaseExpiresAt = now + ScheduleLease;
+                    message.HangfireJobId = null;
+                }
+
+                await _dbContext.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                _dbContext.ChangeTracker.Clear();
+                return messages;
+            }
+            catch (DbUpdateConcurrencyException exception)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                _dbContext.ChangeTracker.Clear();
+                _logger.LogWarning(
+                    "Email outbox batch claim conflicted on attempt {AttemptCount} ({FailureType}).",
+                    attempt,
+                    exception.GetType().Name);
+            }
+        }
+
+        return [];
     }
 }

@@ -18,7 +18,7 @@ public class EmailOutboxDispatchTests
     public async Task Dispatcher_RequeuesExpiredScheduleLeaseAndAvoidsActiveLeaseDuplicates()
     {
         await using var testContext = await EmailFlowTestContext.CreateAsync();
-        var message = await AddMessageAsync(testContext);
+        await AddMessageAsync(testContext);
         var client = CreateJobClient();
         var dispatcher = new EmailOutboxDispatcher(testContext.DbContext, client.Object, testContext.TimeProvider, NullLogger<EmailOutboxDispatcher>.Instance);
 
@@ -34,7 +34,30 @@ public class EmailOutboxDispatchTests
         await dispatcher.DispatchAsync();
 
         Assert.Equal(2, client.Invocations.Count(invocation => invocation.Method.Name == nameof(IBackgroundJobClient.Create)));
-        Assert.NotNull(message.HangfireJobId);
+        var persistedMessage = await testContext.DbContext.EmailOutboxMessages.AsNoTracking().SingleAsync();
+        Assert.NotNull(persistedMessage.HangfireJobId);
+    }
+
+    [Fact]
+    public async Task Dispatcher_DoesNotStoreJobIdAfterDeliveryHasStarted()
+    {
+        await using var testContext = await EmailFlowTestContext.CreateAsync();
+        var message = await AddMessageAsync(testContext);
+        var client = new Mock<IBackgroundJobClient>();
+        client.Setup(service => service.Create(It.IsAny<Job>(), It.IsAny<IState>()))
+            .Callback(() => testContext.DbContext.EmailOutboxMessages
+                .Where(candidate => candidate.Id == message.Id)
+                .ExecuteUpdate(setters => setters
+                    .SetProperty(candidate => candidate.Status, EmailOutboxStatus.Processing)
+                    .SetProperty(candidate => candidate.LeaseExpiresAt, testContext.TimeProvider.GetUtcNow().AddMinutes(10))))
+            .Returns("job-id");
+        var dispatcher = new EmailOutboxDispatcher(testContext.DbContext, client.Object, testContext.TimeProvider, NullLogger<EmailOutboxDispatcher>.Instance);
+
+        await dispatcher.DispatchAsync();
+
+        var storedMessage = await testContext.DbContext.EmailOutboxMessages.AsNoTracking().SingleAsync();
+        Assert.Equal(EmailOutboxStatus.Processing, storedMessage.Status);
+        Assert.Null(storedMessage.HangfireJobId);
     }
 
     [Fact]

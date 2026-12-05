@@ -44,7 +44,7 @@ public sealed class MailKitEmailSender : IEmailSender
             await client.ConnectAsync(
                 _options.Host,
                 _options.Port,
-                Enum.Parse<SecureSocketOptions>(_options.TlsMode, ignoreCase: true),
+               SecureSocketOptions.StartTls,
                 cancellationToken);
 
             if (!string.IsNullOrWhiteSpace(_options.Username))
@@ -76,7 +76,8 @@ public sealed class MailKitEmailSender : IEmailSender
         {
             throw new EmailDeliveryException("SMTP authentication failed.", false, exception);
         }
-        catch (Exception exception) when (exception is IOException or SocketException or TimeoutException or SmtpProtocolException or MailKit.ServiceNotConnectedException)
+        catch (Exception exception)
+        when (exception is IOException or SocketException or TimeoutException or SmtpProtocolException or MailKit.ServiceNotConnectedException)
         {
             throw new EmailDeliveryException("SMTP delivery failed due to a temporary connection error.", true, exception);
         }

@@ -7,6 +7,7 @@ using GloboTicket.Infrastructure;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Threading.RateLimiting;
 using FluentValidation;
+using Scalar.AspNetCore;
 namespace GloboTicket.API
 {
     public class Program
@@ -51,12 +52,13 @@ namespace GloboTicket.API
             if (app.Environment.IsDevelopment())
             {
                 app.MapOpenApi();
+                app.MapScalarApiReference();
             }
 
             app.UseHttpsRedirection();
             app.UseRouting();
             app.UseRateLimiter();
-
+            app.UseAuthentication();
             app.UseAuthorization();
 
 

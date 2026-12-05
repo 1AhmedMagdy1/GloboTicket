@@ -2,6 +2,7 @@
 using GloboTicket.Infrastructure.Persistence.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -18,6 +19,28 @@ namespace GloboTicket.Infrastructure.Persistence
         {
             base.OnModelCreating(builder);
             builder.ApplyConfigurationsFromAssembly(typeof(ApplicationDbContext).Assembly);
+            if (Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL")
+            {
+                builder.Entity<EmailOutboxMessage>()
+                    .Property(message => message.Version)
+                    .HasColumnName("xmin")
+                    .HasColumnType("xid")
+                    .IsRowVersion();
+            }
+            else
+            {
+                builder.Entity<EmailOutboxMessage>().Ignore(message => message.Version);
+                if (Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite")
+                {
+                    var utcTicks = new ValueConverter<DateTimeOffset, long>(
+                        value => value.UtcTicks,
+                        value => new DateTimeOffset(value, TimeSpan.Zero));
+                    builder.Entity<EmailOutboxMessage>().Property(message => message.CreatedAt).HasConversion(utcTicks);
+                    builder.Entity<EmailOutboxMessage>().Property(message => message.NextAttemptAt).HasConversion(utcTicks);
+                    builder.Entity<EmailOutboxMessage>().Property(message => message.LeaseExpiresAt).HasConversion(utcTicks);
+                    builder.Entity<EmailOutboxMessage>().Property(message => message.SentAt).HasConversion(utcTicks);
+                }
+            }
         }
         public virtual DbSet<Event> Events => Set<Event>();
         public virtual DbSet<TicketType> TicketTypes => Set<TicketType>();

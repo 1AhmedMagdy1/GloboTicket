@@ -21,7 +21,7 @@ namespace GloboTicket.Application.Contracts.Persistence
         public Task<Result<bool>> UnSuspendUserAsync(string uid,string ActorID, CancellationToken cancellationToken);
         public Task<Result<bool>> UpdateUserAsync(UpdateUserCommand updateUserCommand, CancellationToken cancellationToken);
         public Task<Result<List<string>>> GetUserRolesAsync(string uid, CancellationToken cancellationToken);
-        public Task<Result<bool>> AddUserAsync(string FirstName, string LastName, string Email,string Password,int? TenantID,CancellationToken token);
+        public Task<Result<bool>> AddUserAsync(string FirstName, string LastName, string Email,string Password,int? TenantID,string? UserProfileID,CancellationToken token);
 
         public Task<Result<UserInfo>> GetUserByEmailAsync(string Email, CancellationToken cancellationToken=default);
 

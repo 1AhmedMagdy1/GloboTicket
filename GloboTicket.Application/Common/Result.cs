@@ -32,7 +32,7 @@ namespace GloboTicket.Application.Common
         public static Result<T> Forbidden(string? Message=null, ErrorResult? Error=null) => new Result<T> { IsSuccess = false,Code=ResultType.Forbidden,Message=Message?? "You Don't have Permission to access this Resource", Error=Error };
         public static Result<T> UnAuthorized(string? Message=null, ErrorResult? Error=null) => new Result<T> { IsSuccess = false,Code=ResultType.Authorization,Message=Message?? "UnAuthorized",Error=Error };
         public static Result<T> Conflict(string? Message=null, ErrorResult? Error=null) => new Result<T> { IsSuccess = false,Code=ResultType.Conflict,Message=Message?? "The request conflicts with the current state of the resource.", Error=Error };
-        
+        public static Result<T>ValidationError(ErrorResult error) => new Result<T> { IsSuccess = false, Code = ResultType.Validation, Message = error.ErrorMessage ?? "Validation Error", Error = error };
         public  OperationResult<T> ToOperationResult()=>new OperationResult<T>(this);
        
     }

@@ -24,6 +24,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Razor.Templating.Core;
+using GloboTicket.Infrastructure.Persistence.Interceptors;
 namespace GloboTicket.Infrastructure
 {
     public static class dependancyInjection
@@ -31,7 +32,11 @@ namespace GloboTicket.Infrastructure
         public static IServiceCollection AddInfrastructure(this IServiceCollection services,IConfiguration configuration)
         {
             services.AddDbContext<ApplicationDbContext>
-                (options => options.UseNpgsql(configuration.GetConnectionString("DefaultConnection")));
+                ((sp,options) => {
+                    options.UseNpgsql(configuration.GetConnectionString("DefaultConnection"));
+                    
+                   options.AddInterceptors(sp.GetRequiredService<AuditableSaveChangesInterceptor>());
+                });
 
             services.AddSingleton(TimeProvider.System);
             services.AddDataProtection();
@@ -54,6 +59,7 @@ namespace GloboTicket.Infrastructure
 
             services.AddOptions<JwtOptions>()
                 .Bind(configuration.GetSection(JwtOptions.SectionName));
+                
             var jwtOptions = configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>()??
              throw new InvalidOperationException(
                 "JWT configuration is missing.");
@@ -106,6 +112,7 @@ namespace GloboTicket.Infrastructure
 
             services.AddHangfireServer();
             services.AddHostedService<EmailOutboxRecurringJobRegistrar>();
+            services.AddScoped<ITenantRepository, TenantRepository>();
             return services;
         }
     }

@@ -227,7 +227,7 @@ namespace GloboTicket.Infrastructure.Persistence.Repositories
            
         }
 
-        public async Task<Result<bool>> AddUserAsync(string FirstName, string LastName, string Email, string Password, int? TenantID, CancellationToken cancellationToken)
+        public async Task<Result<bool>> AddUserAsync(string FirstName, string LastName, string Email, string Password, int? TenantID,string? userprofileID, CancellationToken cancellationToken)
         {
            var user = new ApplicationUser
            {
@@ -235,7 +235,8 @@ namespace GloboTicket.Infrastructure.Persistence.Repositories
                LastName = LastName,
                Email = Email,
                UserName = Email,
-               TenantID = TenantID
+               TenantID = TenantID,
+               UserProfileID = userprofileID
            };
             var result = await userManager.CreateAsync(user, Password);
             if (!result.Succeeded)

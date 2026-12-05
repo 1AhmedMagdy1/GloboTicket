@@ -12,6 +12,7 @@ namespace GloboTicket.Infrastructure.Email.Outbox;
 [AutomaticRetry(Attempts = 0)]
 public sealed class EmailOutboxDeliveryJob
 {
+    private const int MaxClaimAttempts = 3;
     private static readonly TimeSpan DeliveryLease = TimeSpan.FromMinutes(10);
     private readonly ApplicationDbContext _dbContext;
     private readonly IDataProtector _protector;
@@ -84,42 +85,55 @@ public sealed class EmailOutboxDeliveryJob
         message.LeaseExpiresAt = null;
         message.LastFailureType = null;
         message.LastFailureMessage = null;
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        await SaveFinalStateAsync(message, cancellationToken);
     }
 
     private async Task<EmailOutboxMessage?> TryClaimAsync(Guid messageId, CancellationToken cancellationToken)
     {
-        var now = _timeProvider.GetUtcNow();
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-        var query = _dbContext.Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL"
-            ? _dbContext.EmailOutboxMessages.FromSqlInterpolated($"SELECT * FROM \"EmailOutboxMessages\" WHERE \"Id\" = {messageId} FOR UPDATE")
-            : _dbContext.EmailOutboxMessages.FromSqlInterpolated($"SELECT * FROM \"EmailOutboxMessages\" WHERE \"Id\" = {messageId}");
-        var message = await query
-            .SingleOrDefaultAsync(cancellationToken);
-
-        if (message is null || message.Status is EmailOutboxStatus.Sent or EmailOutboxStatus.DeadLetter)
-            return null;
-        if (message.Status == EmailOutboxStatus.Pending && message.NextAttemptAt > now)
-            return null;
-        if (message.Status == EmailOutboxStatus.Processing && message.LeaseExpiresAt > now)
-            return null;
-        if (message.AttemptCount >= OutboxRetryPolicy.MaxAttempts)
+        for (var attempt = 1; attempt <= MaxClaimAttempts; attempt++)
         {
-            message.Status = EmailOutboxStatus.DeadLetter;
-            message.LeaseExpiresAt = null;
-            message.LastFailureType = "RetryLimitReached";
-            message.LastFailureMessage = "The message exhausted its delivery attempts.";
-            await _dbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            return null;
+            var now = _timeProvider.GetUtcNow();
+            var message = await _dbContext.EmailOutboxMessages
+                .SingleOrDefaultAsync(candidate => candidate.Id == messageId, cancellationToken);
+
+            if (message is null || message.Status is EmailOutboxStatus.Sent or EmailOutboxStatus.DeadLetter)
+                return null;
+            if (message.Status == EmailOutboxStatus.Pending && message.NextAttemptAt > now)
+                return null;
+            if (message.Status == EmailOutboxStatus.Processing && message.LeaseExpiresAt > now)
+                return null;
+
+            var retryLimitReached = message.AttemptCount >= OutboxRetryPolicy.MaxAttempts;
+            if (retryLimitReached)
+            {
+                message.Status = EmailOutboxStatus.DeadLetter;
+                message.LeaseExpiresAt = null;
+                message.LastFailureType = "RetryLimitReached";
+                message.LastFailureMessage = "The message exhausted its delivery attempts.";
+            }
+            else
+            {
+                message.Status = EmailOutboxStatus.Processing;
+                message.LeaseExpiresAt = now + DeliveryLease;
+                message.AttemptCount++;
+            }
+
+            try
+            {
+                await _dbContext.SaveChangesAsync(cancellationToken);
+                return retryLimitReached ? null : message;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                _dbContext.ChangeTracker.Clear();
+                _logger.LogWarning(
+                    "Email outbox delivery claim for message {OutboxMessageId} conflicted on attempt {AttemptCount}.",
+                    messageId,
+                    attempt);
+            }
         }
 
-        message.Status = EmailOutboxStatus.Processing;
-        message.LeaseExpiresAt = now + DeliveryLease;
-        message.AttemptCount++;
-        await _dbContext.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return message;
+        return null;
     }
 
     private async Task RecordFailureAsync(
@@ -144,6 +158,21 @@ public sealed class EmailOutboxDeliveryJob
             message.NextAttemptAt = now + OutboxRetryPolicy.GetDelay(message.AttemptCount);
         }
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        await SaveFinalStateAsync(message, cancellationToken);
+    }
+
+    private async Task SaveFinalStateAsync(EmailOutboxMessage message, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            _dbContext.ChangeTracker.Clear();
+            _logger.LogWarning(
+                "Email outbox message {OutboxMessageId} changed while recording its delivery result; the newer state was preserved.",
+                message.Id);
+        }
     }
 }

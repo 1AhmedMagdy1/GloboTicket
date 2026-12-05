@@ -12,6 +12,7 @@ public enum EmailOutboxStatus
 public sealed class EmailOutboxMessage
 {
     public Guid Id { get; set; }
+    public uint Version { get; set; }
     public string ProtectedPayload { get; set; } = string.Empty;
     public EmailOutboxStatus Status { get; set; }
     public DateTimeOffset CreatedAt { get; set; }

@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Win32;
+using System.Diagnostics;
 
 namespace GloboTicket.API.Controllers
 {
@@ -31,6 +32,7 @@ namespace GloboTicket.API.Controllers
         [EnableRateLimiting("email-auth")]
         public async Task<IActionResult> Register(CustomerRegisterCommand register, CancellationToken cancellationToken)
         {
+           
             var Result = (await sender.Send(register, cancellationToken)).ToOperationResult();
             return StatusCode(Result.StatusCode, Result);
         }
